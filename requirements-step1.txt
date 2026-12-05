@@ -1,0 +1,6 @@
+whisperx
+silero-vad
+datasets[audio]
+soundfile
+pandas
+numpy
