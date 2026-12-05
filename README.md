@@ -1,55 +1,52 @@
-# Medical ASR Project — Step 1: Dataset Preparation
+# Medical ASR Project — Step 1: Audio & Transcript Splitting + Manifest
 
-Organized Step 1 workspace for preparing medical audio + transcripts into a verified Hugging Face `AudioFolder` dataset ready for `openai/whisper-medium` fine-tuning on AWS SageMaker.
+Organized, low-RAM Step 1 pipeline that splits long consultation recordings into Whisper-compatible audio clips (`<= 28 s`, 16 kHz mono WAV), splits transcripts the exact same way into matching `.txt` files, strips XML annotation tags and hesitation filler words (`um`, `uh`, `er`, `eh`), and writes a single mapped `manifest.csv`.
 
 ## Directory Structure
 
 ```text
 ML_INTERN/
-├── raw_audio/               # Raw audio recordings (.wav, .mp3, .m4a, .flac, .ogg)
-├── raw_transcripts/         # Matching per-recording .txt transcripts
-├── raw_transcripts.csv      # Generated manifest (filename, transcription[, speaker_id])
+├── raw_audio/               # Input: original recordings (.wav, .mp3, .m4a, .flac, .ogg)
+├── raw_transcripts/         # Input: matching per-recording .txt transcripts
+├── raw_transcripts.csv      # Generated index pairing raw_audio/ + raw_transcripts/
+├── split_audio/             # Output: Whisper-compatible 16 kHz mono PCM_16 .wav clips (<= 28 s)
+├── split_transcripts/       # Output: matching per-clip .txt files (clean, no fillers/tags)
+├── manifest.csv             # Output: 1-to-1 mapped CSV (audio_file, transcript_file, transcription, duration, source_file)
+├── skipped.csv              # Audit log of dropped segments and reasons
 ├── build_manifest.py        # Pairs raw_audio/ + raw_transcripts/ -> raw_transcripts.csv
-├── prepare_dataset.py       # Cleans tags, force-aligns (<28s), VAD/CPS filters, splits
-├── verify_dataset.py        # Validates AudioFolder integrity, 16 kHz mono WAV, no leakage
-├── dataset_smoke/           # Output of --smoke test run (for manual listening check)
-├── dataset/                 # Final Hugging Face AudioFolder (train/, validation/, test/)
-├── skipped_smoke.csv        # Dropped clips & reasons from smoke run
-├── skipped.csv              # Dropped clips & reasons from full run
+├── split_dataset.py         # Low-RAM Silero VAD + windowed Wav2Vec2 CTC splitter
+├── verify_manifest.py       # Gate check verifying split_audio/, split_transcripts/, and manifest.csv
+├── prepare_dataset.py       # (Optional later) Builds Hugging Face AudioFolder train/validation/test splits for AWS
+├── verify_dataset.py        # (Optional later) Verifies AudioFolder train/validation/test splits
 ├── requirements-step1.txt   # Step 1 Python dependencies
 ├── ML_constraints.docx      # Step 1 constraints & reference notes
 └── .venv/                   # Isolated Python virtual environment
 ```
 
-## Step-by-Step Runbook
+## Runbook
 
-### 1. Create and activate `.venv` (once)
+### 1. Activate `.venv`
 ```powershell
-python -m venv .venv
 .\.venv\Scripts\Activate.ps1
-pip install --upgrade pip
-pip install -r requirements-step1.txt
 ```
-*(Requires `ffmpeg` and `aws` CLI installed on the system.)*
 
-### 2. Build `raw_transcripts.csv`
-Place matching `.wav` (or `.mp3`/`.m4a`) files in `raw_audio/` and `.txt` files with the same base name in `raw_transcripts/`, then run:
+### 2. Add new recordings & rebuild `raw_transcripts.csv`
+Drop matching audio files in `raw_audio/` and `.txt` files with the same base name in `raw_transcripts/`, then run:
 ```powershell
 python build_manifest.py
 ```
 
-### 3. Smoke test and ear-check
+### 3. Split audio + transcripts and build `manifest.csv` (low RAM)
 ```powershell
-python prepare_dataset.py --smoke --limit 5
-python verify_dataset.py dataset_smoke --smoke
+python split_dataset.py
 ```
-Inspect `skipped_smoke.csv` and listen to the spot-check clips printed by `verify_dataset.py`.
+Flags:
+- `--limit N` — process only the first `N` recordings
+- `--keep-fillers` — keep `um`/`uh`/`er`/`eh` instead of stripping
+- `--drop-unin` — drop chunks adjacent to `<UNIN/>` or `<INAUDIBLE_SPEECH/>`
 
-### 4. Full dataset build and verification
+### 4. Verify outputs
 ```powershell
-python prepare_dataset.py
-python verify_dataset.py
+python verify_manifest.py
 ```
-*(If testing on `<10` recordings/speakers, pass `--allow-few-groups` or set `ALLOW_FEW_GROUPS = True` temporarily; switch back to `False` for full production datasets with `>=10` recordings/speakers.)*
-
-Once `verify_dataset.py` prints `OK: no errors`, `dataset/` is ready for Step 2 (Amazon S3 upload).
+Must print `OK: no errors` before proceeding to Step 2 (AWS S3 / training).

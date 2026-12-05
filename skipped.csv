@@ -1,0 +1,6 @@
+filename,reason
+day3_consultation01_doctor.wav#seg3,label_cps_out_of_range
+day3_consultation01_doctor.wav#seg4,label_cps_out_of_range
+day3_consultation01_doctor.wav#seg5,label_cps_out_of_range
+day3_consultation01_doctor.wav#seg10,label_cps_out_of_range
+day4_consultation01_doctor.wav#seg11,mostly_silence_vad
